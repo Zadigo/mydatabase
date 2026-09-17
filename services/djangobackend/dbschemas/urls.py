@@ -27,7 +27,7 @@ urlpatterns = [
     ),
     re_path(
         r'^(?P<pk>\d+)/checkout$',
-        views.ListDatabaseEndpoints.as_view(),
+        views.CheckOutDatabase.as_view(),
         name='checkout_database_endpoints'
     ),
     re_path(

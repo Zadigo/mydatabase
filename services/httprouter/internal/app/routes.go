@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"time"
 
 	custom_middlewares "github.com/Zadigo/httprouter/internal/app/middlewares"
@@ -29,7 +30,7 @@ func (h *HttpApp) loadRoutes() {
 
 func (h *HttpApp) registerBaseRoutes(chiRouter chi.Router) {
 	baseRoutes := &BaseRoutes{}
-	chiRouter.Route("/databases/{databaseUuid}", func(r chi.Router) {
+	chiRouter.Route(fmt.Sprintf("/databases/{%s}", custom_middlewares.DatabaseUuidKey), func(r chi.Router) {
 		r.Use(custom_middlewares.DatabaseIdMiddleware)
 		
 		r.Get("/", baseRoutes.Get)
