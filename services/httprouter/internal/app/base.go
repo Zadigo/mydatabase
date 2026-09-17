@@ -22,8 +22,8 @@ func (h *HttpApp) Start() {
 	}
 
 	go func() {
-		log.Println("HTTP server is running on :8000")
-		h.errCh <- http.ListenAndServe(":8000", h.router)
+		log.Println("HTTP server is running on :9000")
+		h.errCh <- http.ListenAndServe(":9000", h.router)
 	}()
 
 	select {

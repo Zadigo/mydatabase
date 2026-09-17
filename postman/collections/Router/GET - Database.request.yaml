@@ -1,0 +1,7 @@
+$kind: http-request
+name: GET / Database
+url: "{{golang}}v1/databases/{{databaseId}}"
+method: GET
+headers:
+  Origin: Postman/x
+order: 824406294017350

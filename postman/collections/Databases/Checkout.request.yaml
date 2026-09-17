@@ -1,6 +1,6 @@
 $kind: http-request
 description: ""
-url: "{{django}}v1/databases/"
+url: "{{django}}v1/databases/{{databaseId}}/checkout"
 method: GET
 scripts:
   - type: afterResponse

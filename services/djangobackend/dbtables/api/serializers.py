@@ -32,7 +32,6 @@ class DatabaseTableSerializer(serializers.ModelSerializer):
                 })
 
             validated_data['database_schema'] = instance
-        print('validated_data', validated_data)
         return validated_data
 
 

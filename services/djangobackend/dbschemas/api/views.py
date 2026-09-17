@@ -7,8 +7,10 @@ from rest_framework.generics import (
     DestroyAPIView,
     GenericAPIView,
     ListAPIView,
+    RetrieveAPIView,
     RetrieveUpdateAPIView,
 )
+from rest_framework.request import Request
 from rest_framework.response import Response
 
 from dbschemas.api.serializers import (
@@ -17,6 +19,7 @@ from dbschemas.api.serializers import (
     RelationshipSerializer,
     ValidateIntegrationSerializer,
 )
+from dbschemas.api.serializers.endpoints import DatabaseSchemaEndpointsSerializer
 from dbschemas.models import DatabaseProvider, DatabaseSchema
 from endpoints.api.serializers import PublicApiEndpointSerializer
 
@@ -87,6 +90,19 @@ class ListDatabaseEndpoints(ListAPIView):
         qs = super().get_queryset()
         database = get_object_or_404(qs, pk=self.kwargs['pk'])
         return database.publicapiendpoint_set.all()
+
+
+class CheckOutDatabase(RetrieveAPIView):
+    queryset = DatabaseSchema.objects.all()
+    serializer_class = DatabaseSchemaEndpointsSerializer
+    lookup_field = 'pk'
+    lookup_url_kwarg = 'pk'
+    permission_classes = ()
+
+    def retrieve(self, request: Request, *args, **kwargs):
+        instance = self.get_object()
+        serializer = self.get_serializer(instance)
+        return Response(serializer.data)
 
 
 class RetrieveUpdateDestroyRelationships(GenericAPIView):

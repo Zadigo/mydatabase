@@ -26,6 +26,11 @@ urlpatterns = [
         name='delete_database'
     ),
     re_path(
+        r'^(?P<pk>\d+)/checkout$',
+        views.ListDatabaseEndpoints.as_view(),
+        name='checkout_database_endpoints'
+    ),
+    re_path(
         r'^(?P<pk>\d+)/endpoints$',
         views.ListDatabaseEndpoints.as_view(),
         name='list_database_endpoints'
