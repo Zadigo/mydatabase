@@ -1,10 +1,10 @@
 import datetime
-import io
 
 import polars
 import pytz
 from app_huey import huey_app
 from asgiref.sync import async_to_sync
+from polars._typing import JoinStrategy
 from tasks.utils import read_file
 
 
@@ -20,47 +20,23 @@ def func_clean(file_path: str, schema: dict | None = None) -> str:
         - Remove special characters
     """
     buffer, info = async_to_sync(read_file)(file_path)
-    df = polars.read_parquet(buffer)
+    df = polars.read_csv(buffer)
 
-    # Clean the columns
+    columns_map: dict[str, str] = {}
     for column in df.columns:
-        df[column] = df[column].str.strip()
-        df[column] = df[column].str.replace(r"\s+", "_", regex=True)
-        df[column] = df[column].str.to_lowercase()
+        columns_map[column] = column.lower().replace(" ", "_")
+
+    df.rename(columns_map)
+
+    # def _clean_str(c: str):
+    #     try:
+    #         return polars.col(c).str.strip_chars()
+    #     except AttributeError, SchemaError:
+    #         return
+
+    # df.with_columns([_clean_str(c) for c in df.columns])
 
     return info.file_uuid
-
-    # buffer = io.StringIO(data)
-    # df = polars.read_json(buffer)
-
-    # for column in columns:
-    #     df[column] = df[column].str.strip()
-    #     df[column] = df[column].str.replace(r'\s+', ' ', regex=True)
-    #     df[column] = df[column].str.lower().str.title()
-
-    #     if deep:
-    #         df[column] = df[column].str.replace(
-    #             r'[^a-zA-Z0-9\s]', '', regex=True)
-
-    # In deep clean mode, normalize the dataframe columns
-    # transform them in to lowercase + replace spaces with underscores
-    # if deep:
-    #     df.columns = [col.lower().replace(' ', '_') for col in df.columns]
-
-    # try:
-    #     instance = TableDocument.objects.get(uuid=document_uuid)
-    # except TableDocument.DoesNotExist:
-    #     # logger.error(
-    #     #     f"TableDocument with uuid {document_uuid} does not exist."
-    #     # )
-    #     pass
-    # else:
-    #     instance.columns = df.columns.tolist()
-    #     file = ContentFile(df.to_json(orient="records").encode("utf-8"))
-    #     instance.file.save(f"{instance.name}.json", file)
-    #     instance.save()
-
-    # return df.to_json(orient="records")
 
 
 @huey_app.task()
@@ -89,97 +65,87 @@ def func_max(columns: list[str], data: str):
 
 
 @huey_app.task()
-def func_upper(columns: list[str], data: str) -> str:
+def func_upper(file_path: str, columns: list[str]) -> str:
     """Convert specified columns to uppercase."""
-    buffer = io.StringIO(data)
+    buffer, info = async_to_sync(read_file)(file_path)
+    df = polars.read_csv(buffer)
 
-    df = pandas.read_csv(buffer)
-    for column in columns:
-        df[column] = df[column].str.upper()
-
-    # logger.warning(f'Changed: {int(df[columns[0]].count())}')
-    return df.to_json(orient="records")
+    df.with_columns([polars.col(c).str.to_uppercase() for c in columns])
+    return info.file_uuid
 
 
 @huey_app.task()
 def func_lower(file_path: str, columns: list[str]) -> str:
     """Convert specified columns to lowercase."""
-    file = async_to_sync(read_file)(file_path)
-    df = polars.read_parquet(file.content)
+    buffer, info = async_to_sync(read_file)(file_path)
+    df = polars.read_csv(buffer)
 
-    df = df.with_columns([polars.col(c).str.to_lowercase() for c in columns])
-    return file.file_uuid
-
-    # for column in columns:
-    #     df[column] = df[column].str.lower()
-
-    # # logger.warning(f'Changed: {int(df[columns[0]].count())}')
-    # return df.to_json(orient="records")
+    df.with_columns([polars.col(c).str.to_lowercase() for c in columns])
+    return info.file_uuid
 
 
 @huey_app.task()
-def func_title(columns: list[str], data: str) -> str:
+def func_title(file_path: str, columns: list[str]) -> str:
     """Convert specified columns to title case."""
-    buffer = io.StringIO(data)
-    df = pandas.read_csv(buffer)
+    buffer, info = async_to_sync(read_file)(file_path)
+    df = polars.read_csv(buffer)
 
-    for column in columns:
-        df[column] = df[column].str.title()
-
-    # logger.warning(f'Changed: {int(df[columns[0]].count())}')
-    return df.to_json(orient="records")
+    df.with_columns([polars.col(c).str.to_titlecase() for c in columns])
+    return info.file_uuid
 
 
 @huey_app.task()
-def func_length(columns: list[str], data: str):
+def func_length(file_path: str, columns: list[str]):
     pass
 
 
 @huey_app.task()
-def func_trim(columns: list[str], data: str, **kwargs: str) -> str:
+def func_trim(file_path: str, columns: list[str], **kwargs: str) -> str:
     """Trim whitespace from specified columns."""
-    buffer = io.StringIO(data)
+    buffer, info = async_to_sync(read_file)(file_path)
+    df = polars.read_csv(buffer)
 
-    df = pandas.read_csv(buffer)
-    for column in columns:
-        df[column] = df[column].str.strip()
-
-    # logger.warning(f'Changed: {int(df[columns[0]].count())}')
-    return df.to_json(orient="records")
+    df.with_columns([polars.col(c).str.strip_chars() for c in columns])
+    return info.file_uuid
 
 
 @huey_app.task()
-def func_group_concat(columns: list[str], data: str):
+def func_group_concat(file_path: str, columns: list[str]):
     pass
 
 
 @huey_app.task()
-def func_coalesce(columns: list[str], data: str):
+def func_coalesce(file_path: str, columns: list[str]):
     pass
 
 
 @huey_app.task()
-def func_extract(columns: list[str], data: str, **kwargs: str) -> str:
-    buffer = io.StringIO(data)
-    df = pandas.read_json(buffer)
+def func_extract(file_path: str, columns: list[str], patterns: list[str]) -> str:
+    """Extract patterns from columns and create a new set of columns with
+    the extracted patterns"""
+    buffer, info = async_to_sync(read_file)(file_path)
+    df = polars.read_csv(buffer)
 
-    value_to_extract = kwargs.get("value_to_extract", None)
-
-    if value_to_extract is not None:
-        for column in columns:
-            pass
+    df.with_columns(
+        [
+            polars.col(c).str.extract(p).alias(f"{c}_extracted")
+            for c, p in zip(columns, patterns)
+        ]
+    )
+    return info.file_uuid
 
 
 @huey_app.task()
-def func_now(data: str, **kwargs: str) -> str:
+def func_now(file_path: str, **kwargs: str) -> str:
     """Add a new column 'now' with the current timestamp."""
-    buffer = io.StringIO(data)
-    df = pandas.read_csv(buffer)
+    buffer, info = async_to_sync(read_file)(file_path)
+    df = polars.read_csv(buffer)
 
     timezone_str = kwargs.get("timezone", "UTC")
-    df["now"] = datetime.datetime.now(pytz.timezone(timezone_str)).isoformat()
+    dt = datetime.datetime.now(pytz.timezone(timezone_str)).isoformat()
 
-    return df.to_json(orient="records")
+    df.with_columns([polars.lit(dt).alias("now")])
+    return info.file_uuid
 
 
 @huey_app.task()
@@ -203,38 +169,40 @@ def func_strftime(columns: list[str], data: str, **kwargs: str) -> str:
 
 
 @huey_app.task()
-def func_current_timestamp(data: str, **kwargs: str) -> str:
+def func_current_timestamp(file_path: str, **kwargs: str) -> str:
     """Add a new column 'timestamp' with the current timestamp."""
-    buffer = io.StringIO(data)
-    df = pandas.read_json(buffer)
+    buffer, info = async_to_sync(read_file)(file_path)
+    df = polars.read_csv(buffer)
 
     timezone_str = kwargs.get("timezone", "UTC")
-    df["timestamp"] = datetime.datetime.now(pytz.timezone(timezone_str)).timestamp()
+    stamp = datetime.datetime.now(pytz.timezone(timezone_str)).timestamp()
 
-    return df.to_json(orient="records")
+    df.with_columns([polars.lit(stamp).alias("timestamp")])
+    return info.file_uuid
 
 
 @huey_app.task()
-def func_current_date(data: str, **kwargs: str) -> str:
-    """Add a new column 'date' with the current date."""
-    buffer = io.StringIO(data)
-    df = pandas.read_json(buffer)
+def func_current_date(file_path: str, **kwargs: str) -> str:
+    buffer, info = async_to_sync(read_file)(file_path)
+    df = polars.read_csv(buffer)
 
     timezone_str = kwargs.get("timezone", "UTC")
-    df["date"] = datetime.datetime.now(pytz.timezone(timezone_str)).date().isoformat()
+    stamp = datetime.datetime.now(pytz.timezone(timezone_str)).timestamp()
 
-    return df.to_json(orient="records")
+    df.with_columns([polars.lit(stamp).alias("timestamp")])
+    return info.file_uuid
 
 
 @huey_app.task()
-def func_current_time(data: str, **kwargs: str) -> str:
-    buffer = io.StringIO(data)
-    df = pandas.read_json(buffer)
+def func_current_time(file_path: str, **kwargs: str) -> str:
+    buffer, info = async_to_sync(read_file)(file_path)
+    df = polars.read_csv(buffer)
 
     timezone_str = kwargs.get("timezone", "UTC")
-    df["datetime"] = datetime.datetime.now(pytz.timezone(timezone_str)).isoformat()
+    t = datetime.datetime.now(pytz.timezone(timezone_str)).isoformat()
+    df.with_columns([polars.lit(t).alias("time")])
 
-    return df.to_json(orient="records")
+    return info.file_uuid
 
 
 @huey_app.task()
@@ -288,54 +256,64 @@ FUNCTION_MAP = {
 
 
 @huey_app.task()
-def prefetch_relationships(database_id: str):
+def prefetch_relationships(
+    ld_path: str, rd_path: str, on: str, join_type: JoinStrategy
+):
     """Function that reads the documents and creates an association that
     is then stored in Redis cache for quick retrieval when needed.
 
     The direction parameter indicates the type of relationship:
         - '1-1': one-to-one"""
 
-    database = DatabaseSchema.objects.get(id=database_id)
-    tables: QuerySet[DatabaseTable] = database.databasetable_set.all()
+    buffer1, _ = async_to_sync(read_file)(ld_path)
+    buffer2, _ = async_to_sync(read_file)(rd_path)
 
-    for item in database.document_relationships:
-        try:
-            table1 = tables.get(id=item["from_table"])
-        except DatabaseSchema.DoesNotExist:
-            # logger.warning('Left table doest not exist')
-            return
+    df1 = polars.read_csv(buffer1)
+    df2 = polars.read_csv(buffer2)
 
-        try:
-            table2 = tables.get(id=item["to_table"])
-        except DatabaseSchema.DoesNotExist:
-            # logger.warning('Right table does not exist')
-            return
+    df1.join(df2, on=on, how=join_type)
 
-        if (
-            table1.active_document_datasource is None
-            or table2.active_document_datasource is None
-        ):
-            # logger.error(
-            #     "One of the tables does not "
-            #     "have an active document datasource."
-            # )
-            return
+    # database = DatabaseSchema.objects.get(id=database_id)
+    # tables: QuerySet[DatabaseTable] = database.databasetable_set.all()
 
-        doc1 = table1.documents.get(document_uuid=table1.active_document_datasource)
+    # for item in database.document_relationships:
+    #     try:
+    #         table1 = tables.get(id=item["from_table"])
+    #     except DatabaseSchema.DoesNotExist:
+    #         # logger.warning('Left table doest not exist')
+    #         return
 
-        doc2 = table2.documents.get(document_uuid=table2.active_document_datasource)
+    #     try:
+    #         table2 = tables.get(id=item["to_table"])
+    #     except DatabaseSchema.DoesNotExist:
+    #         # logger.warning('Right table does not exist')
+    #         return
 
-        df1 = pandas.read_json(io.StringIO(doc1.file.read().decode("utf-8")))
-        df2 = pandas.read_json(io.StringIO(doc2.file.read().decode("utf-8")))
+    #     if (
+    #         table1.active_document_datasource is None
+    #         or table2.active_document_datasource is None
+    #     ):
+    #         # logger.error(
+    #         #     "One of the tables does not "
+    #         #     "have an active document datasource."
+    #         # )
+    #         return
 
-        # Depending on the direction, create the relationship
-        if item["meta_definitions"]["type"] == "1-1":
-            df = pandas.merge(
-                left=df1, right=df2, how="inner", left_index=True, right_index=True
-            )
+    #     doc1 = table1.documents.get(document_uuid=table1.active_document_datasource)
 
-            cache.set(item["name"], df.to_json(orient="records"), timeout=None)
-            # logger.info(
-            #     "One-to-one relationship "
-            #     "created between {table1.name} and {table2.name}."
-            # )
+    #     doc2 = table2.documents.get(document_uuid=table2.active_document_datasource)
+
+    #     df1 = pandas.read_json(io.StringIO(doc1.file.read().decode("utf-8")))
+    #     df2 = pandas.read_json(io.StringIO(doc2.file.read().decode("utf-8")))
+
+    #     # Depending on the direction, create the relationship
+    #     if item["meta_definitions"]["type"] == "1-1":
+    #         df = pandas.merge(
+    #             left=df1, right=df2, how="inner", left_index=True, right_index=True
+    #         )
+
+    #         cache.set(item["name"], df.to_json(orient="records"), timeout=None)
+    #         # logger.info(
+    #         #     "One-to-one relationship "
+    #         #     "created between {table1.name} and {table2.name}."
+    #         # )
