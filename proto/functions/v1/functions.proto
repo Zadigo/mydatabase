@@ -3,11 +3,10 @@ syntax = "proto3";
 package functions.v1;
 
 service DatabaseFunctions {
-  rpc Health(HealthRequest) returns (HealthResponse);
+  rpc RunFunction(RunFunctionRequest) returns (RunFunctionResponse);
 }
 
-message HealthRequest {} 
+message RunFunctionRequest {}
+
+message RunFunctionResponse {}
    
-message HealthResponse {
-  string status = 1;
-}
