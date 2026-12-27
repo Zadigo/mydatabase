@@ -10,17 +10,17 @@ import gspread
 import httpx2
 import pandas
 import pytz
+from dbschemas.models import DatabaseProvider
+from dbtables.models import DatabaseTable
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
 from django.db.models import QuerySet
 from django.utils.crypto import get_random_string
+from djangobackend.huey_app import huey_task
 from gspread.exceptions import APIError
 from gspread.utils import rowcol_to_a1
 
-from dbschemas.models import DatabaseProvider
-from dbtables.models import DatabaseTable
-from djangobackend.huey_app import huey_task
 from tabledocuments.logic.utils import (
     create_column_options,
     create_column_options_from_dict,
@@ -35,7 +35,11 @@ logger = logging.getLogger(__name__)
 
 
 @huey_task.task(retries=3, retry_delay=10, timeout=60)
-def update_document_options(document_uuid: str, column_options: Sequence[dict[str, str | bool | None]] | None = None, from_file: bool = False):
+def update_document_options(
+    document_uuid: str,
+    column_options: Sequence[dict[str, str | bool | None]] | None = None,
+    from_file: bool = False,
+):
     """A trigger that gets fired once the document is created. It fixes
     elements such as the columns, the document# encoding references,
     the column names, etc."""
@@ -76,12 +80,16 @@ def update_document_options(document_uuid: str, column_options: Sequence[dict[st
 
 
 @huey_task.task(retries=3, retry_delay=10, timeout=60)
-@huey_task.rate_limit('create_csv_file_from_data', 100, 60)
-def create_csv_file_from_data(data: Any, document_id: str | int, column_options: Sequence[dict[str, Any]] | None = None):
-    if data is None or data == '':
+@huey_task.rate_limit("create_csv_file_from_data", 100, 60)
+def create_csv_file_from_data(
+    data: Any,
+    document_id: str | int,
+    column_options: Sequence[dict[str, Any]] | None = None,
+):
+    if data is None or data == "":
         # logger.warning(f'No data provided? Received {data}')
         return
-    
+
     try:
         document = TableDocument.objects.get(id=document_id)
     except TableDocument.DoesNotExist:
@@ -89,33 +97,40 @@ def create_csv_file_from_data(data: Any, document_id: str | int, column_options:
         return None
     else:
         if isinstance(data, bytes):
-            data = data.decode('utf-8-sig')
+            data = data.decode("utf-8-sig")
 
         if isinstance(data, str):
-            clean_data = list(csv.reader(data.splitlines(), delimiter=','))
-            
-            first_item = clean_data[0][-1]
-            if ';' in first_item:
-                clean_data = list(csv.reader(data.splitlines(), delimiter=';'))
+            clean_data = list(csv.reader(data.splitlines(), delimiter=","))
 
-            create_json_file_from_data(clean_data[1:], document.pk, column_options=column_options)
+            first_item = clean_data[0][-1]
+            if ";" in first_item:
+                clean_data = list(csv.reader(data.splitlines(), delimiter=";"))
+
+            create_json_file_from_data(
+                clean_data[1:], document.pk, column_options=column_options
+            )
 
         return str(document.document_uuid)
 
 
 @huey_task.task(retries=3, retry_delay=10, timeout=60)
-@huey_task.rate_limit('create_json_file_from_data', 100, 60)
-def create_json_file_from_data(data: Any, document_id: str | int, entry_key: str | None = None, column_options: Sequence[dict[str, Any]] | None = None):
-    if data is None or data == '':
+@huey_task.rate_limit("create_json_file_from_data", 100, 60)
+def create_json_file_from_data(
+    data: Any,
+    document_id: str | int,
+    entry_key: str | None = None,
+    column_options: Sequence[dict[str, Any]] | None = None,
+):
+    if data is None or data == "":
         # logger.warning(f'No data provided? Received {data}')
         return
-    
+
     df_params = {
-        'index': True,
-        'header': True,
-        'index_label': 'record_id',
-        'encoding': 'utf-8',
-        'doublequote': True
+        "index": True,
+        "header": True,
+        "index_label": "record_id",
+        "encoding": "utf-8",
+        "doublequote": True,
     }
 
     try:
@@ -133,13 +148,13 @@ def create_json_file_from_data(data: Any, document_id: str | int, entry_key: str
                 # )
                 return
 
-            if 'error' in data:
+            if "error" in data:
                 return data
 
             if entry_key is not None:
-                tokens: list[str] = entry_key.split('.')
+                tokens: list[str] = entry_key.split(".")
                 for token in tokens:
-                    data = data['data'].get(token, {})
+                    data = data["data"].get(token, {})
 
         if isinstance(data, list):
             options = create_column_options_from_dict(column_options)
@@ -147,7 +162,7 @@ def create_json_file_from_data(data: Any, document_id: str | int, entry_key: str
             csv_content = df.to_csv(**df_params)
 
             content = ContentFile(csv_content)
-            document.file.save(f'{document.name}.csv', content)
+            document.file.save(f"{document.name}.csv", content)
             document.save()
 
             # logger.warning(
@@ -155,7 +170,7 @@ def create_json_file_from_data(data: Any, document_id: str | int, entry_key: str
             #     f"document from list/json: {document.name}"
             # )
 
-       # Once the document is created, we need to populate
+        # Once the document is created, we need to populate
         # column_options, column_types and column_names
         t1 = update_document_options.s(str(document.document_uuid), column_options)
         huey_task.enqueue(t1)
@@ -163,17 +178,17 @@ def create_json_file_from_data(data: Any, document_id: str | int, entry_key: str
         date = str(datetime.datetime.now(tz=pytz.UTC))
         cache_key = DOCUMENT_CACHE_KEY_PREFIX.format(name=get_random_string(length=10))
 
-        raw_data = df.to_csv(index=False, encoding='utf-8', doublequote=True)
-        document = Document(cache_key, raw_data, metadata={'date': date})
+        raw_data = df.to_csv(index=False, encoding="utf-8", doublequote=True)
+        document = Document(cache_key, raw_data, metadata={"date": date})
     return str(document.document_uuid)
 
 
 @huey_task.task(retries=3, retry_delay=10, timeout=60)
-@huey_task.rate_limit('create_csv_from_google_sheet', 100, 60)
+@huey_task.rate_limit("create_csv_from_google_sheet", 100, 60)
 def create_csv_from_google_sheet(table_id: int, sheet_id: str) -> str | None:
     """Loads data from a Google Sheet using a service account and sheet ID and
     returns the values as string.
-    
+
     https://docs.gspread.org/en/latest/oauth2.html#service-account
 
     Args:
@@ -186,16 +201,19 @@ def create_csv_from_google_sheet(table_id: int, sheet_id: str) -> str | None:
         logger.error(f"TableDocument with ID {table_id} does not exist.")
         return
     else:
-        providers: QuerySet[DatabaseProvider] = table.database_schema.databaseprovider_set.all()
+        providers: QuerySet[DatabaseProvider] = (
+            table.database_schema.databaseprovider_set.all()
+        )
         if providers.exists():
             try:
                 provider = providers.get(has_google_sheet_connection=True)
             except DatabaseProvider.DoesNotExist:
-                raise ValidationError(
-                    'No provider with Google Sheet connection found')
+                raise ValidationError("No provider with Google Sheet connection found")
 
             # Attach the credentials to the provider for use with gspread
-            instance = gspread.service_account_from_dict(provider.google_sheet_credentials)
+            instance = gspread.service_account_from_dict(
+                provider.google_sheet_credentials
+            )
 
             try:
                 sheet = instance.open_by_key(sheet_id)
@@ -207,11 +225,11 @@ def create_csv_from_google_sheet(table_id: int, sheet_id: str) -> str | None:
             records = sheet.sheet1.get_all_records()
             cache.set(sheet_id, [headers, records], timeout=3600)
 
-            if 'record_id' not in headers:
-                sheet.sheet1.insert_cols([['record_id']], 1)
+            if "record_id" not in headers:
+                sheet.sheet1.insert_cols([["record_id"]], 1)
 
                 # Create the auto-incrementing record_id column
-                cell_name = 'A2:' + rowcol_to_a1(len(records) + 1, 1)
+                cell_name = "A2:" + rowcol_to_a1(len(records) + 1, 1)
                 cell_list = sheet.sheet1.range(cell_name)
 
                 for i, cell in enumerate(cell_list):
@@ -223,37 +241,39 @@ def create_csv_from_google_sheet(table_id: int, sheet_id: str) -> str | None:
             #     f'Successfully retrieved data from Google Sheet: {sheet_id}')
 
             df = pandas.DataFrame(records, columns=headers)
-            return df.to_csv(index=False, encoding='utf-8', doublequote=True)
+            return df.to_csv(index=False, encoding="utf-8", doublequote=True)
 
 
 @huey_task.task(retries=3, retry_delay=10, timeout=60)
-@huey_task.rate_limit('prefetch_data_from_url', 100, 30)
+@huey_task.rate_limit("prefetch_data_from_url", 100, 30)
 def prefetch_data_from_url(url: str, **params):
     with httpx2.Client() as client:
-        template = {'data': None, 'errors': []}
+        template = {"data": None, "errors": []}
 
         try:
             response = client.get(url, **params)
             response.raise_for_status()
         except httpx2.RequestError as e:
-            template['errors'] = [str(e)]
+            template["errors"] = [str(e)]
             return template
         else:
             if response.status_code != 200:
-                template['errors'] = [f"Failed to load document. Status code: {response.status_code}"]
+                template["errors"] = [
+                    f"Failed to load document. Status code: {response.status_code}"
+                ]
                 return template
 
-            template['data'] = response.json()
+            template["data"] = response.json()
             return template
 
 
 @huey_task.task(retries=3, retry_delay=10, timeout=60)
-@huey_task.rate_limit('create_csv_from_google_sheet', 100, 60)
+@huey_task.rate_limit("create_csv_from_google_sheet", 100, 60)
 def create_csv_from_url(url: str, **kwargs: Any):
     """Task used to load the content of document returned via an API endpoint
     as a json format. The content will be loaded and transformed back to a csv
     database file
-    
+
     Args:
         url (str): The URL of the API endpoint to fetch data from.
         entry_key (str, optional): The key to extract data from the JSON response. Defaults to None.
@@ -262,11 +282,11 @@ def create_csv_from_url(url: str, **kwargs: Any):
     """
     cache_key = DOCUMENT_CACHE_KEY_PREFIX.format(name=get_random_string(length=10))
 
-    name: str = kwargs.get('name', cache_key)
-    entry_key: str | None = kwargs.get('entry_key', None)
-    using_columns: Sequence[dict] | None = kwargs.get('using_columns')
-    headers: dict[str, str] | None = kwargs.get('headers', {})
-    table_id: int | None = kwargs.get('table_id', None)
+    name: str = kwargs.get("name", cache_key)
+    entry_key: str | None = kwargs.get("entry_key", None)
+    using_columns: Sequence[dict] | None = kwargs.get("using_columns")
+    headers: dict[str, str] | None = kwargs.get("headers", {})
+    table_id: int | None = kwargs.get("table_id", None)
 
     try:
         table = DatabaseTable.objects.get(id=table_id)
@@ -274,16 +294,16 @@ def create_csv_from_url(url: str, **kwargs: Any):
         logger.error(f"DatabaseTable with id {table_id} does not exist.")
         return
 
-    template: dict[str, Any] = {'cache_key': '', 'data': None, 'errors': []}
+    template: dict[str, Any] = {"cache_key": "", "data": None, "errors": []}
 
     response = prefetch_data_from_url(url, headers=headers or {})
     data: dict[str, Any] = response.get()
 
-    if data['errors']:
+    if data["errors"]:
         return template | data
 
     if using_columns is None:
-        return template | {'errors': ['No columns provided for CSV creation.']}
+        return template | {"errors": ["No columns provided for CSV creation."]}
 
     # Create the document
     instance = TableDocument.objects.create(name=name)
@@ -292,26 +312,21 @@ def create_csv_from_url(url: str, **kwargs: Any):
 
     table.documents.add(instance)
 
-    # Create a task to create the CSV file from 
+    # Create a task to create the CSV file from
     # the data and store it in the document
     t1 = create_json_file_from_data.s(
         data=data,
         document_id=instance.pk,
         entry_key=entry_key,
-        column_options=using_columns
+        column_options=using_columns,
     )
     huey_task.enqueue(t1)
 
     update_document_options.schedule(
-        args=(
-            str(instance.document_uuid),
-            using_columns
-        ),
-        delay=10,
-        priority=50
+        args=(str(instance.document_uuid), using_columns), delay=10, priority=50
     )
 
-    return {'cache_key': cache_key, 'data': data}
+    return {"cache_key": cache_key, "data": data}
 
 
 def append_to_dataframe(document_uuid: str, data_to_append: bytes | str):
@@ -332,7 +347,7 @@ def append_to_dataframe(document_uuid: str, data_to_append: bytes | str):
     try:
         document = TableDocument.objects.get(document_uuid=document_uuid)
     except TableDocument.DoesNotExist:
-        logger.error(f'Failed to get document with UUID {document_uuid}')
+        logger.error(f"Failed to get document with UUID {document_uuid}")
         return
 
     df2 = pandas.read_csv(document.file.path)
@@ -340,7 +355,7 @@ def append_to_dataframe(document_uuid: str, data_to_append: bytes | str):
     # If the documents does not have the same columns,
     # then do not try to append the documents
     if df1.columns.tolist() != df2.columns.tolist():
-        logger.warning('Columns mismatch')
+        logger.warning("Columns mismatch")
         return
 
     # 1. Run the before insert functions here on df1
@@ -351,21 +366,19 @@ def append_to_dataframe(document_uuid: str, data_to_append: bytes | str):
     # 3. Run after insert functions here on merged
 
     # 4. Update the content of the physical file
-    csv_content = merged.to_csv(
-        index=False,
-        encoding='utf-8',
-        doublequote=True
-    )
+    csv_content = merged.to_csv(index=False, encoding="utf-8", doublequote=True)
     content = ContentFile(csv_content, name=document.file.name)
 
     # 5. Sync the saved data with the database
     # providers if required
 
-    document.file.save(f'{document.name}.csv', content)
+    document.file.save(f"{document.name}.csv", content)
     return content
 
 
-def create_csv_from_public_ggoogle_sheet(api_key: str, sheet_id: str, range: str | None = None) -> str:
+def create_csv_from_public_ggoogle_sheet(
+    api_key: str, sheet_id: str, range: str | None = None
+) -> str:
     """Loads data from a public Google Sheet using an API key and sheet ID."""
     instance = gspread.api_key(api_key)
     sheet = instance.open_by_key(sheet_id)

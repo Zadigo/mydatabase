@@ -1,3 +1,14 @@
+# Django Backend
+
+## Architecture
+
+```mermaid
+flowchart LR
+    A(Django) --> B[[Database]]
+    A <--> |rpc|F(FileApi) <--> R(Redis)
+    A <--> |rpc|FU(FunctionsApi) <--> R
+```
+
 ## Commands
 
 ```Shell
