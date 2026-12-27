@@ -1,11 +1,12 @@
 # from grpc import StatusCode
 # from grpc_interceptor.exceptions import GrpcException, NotFound
+from grpc.services import RpcContext
 from pb.functions.v1.functions_pb2 import RunFunctionResponse
 from pb.functions.v1.functions_pb2_grpc import DatabaseFunctionsServicer
 
 
 class RunFunctionBaseService(DatabaseFunctionsServicer):
-    def RunFunction(self, request, context):
+    def RunFunction(self, request, context: RpcContext):
         # if drinks_stock is None:
         #     raise GrpcException(
         #         details="Drink not Found",

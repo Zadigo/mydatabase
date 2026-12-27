@@ -1,20 +1,15 @@
 import datetime
 import io
 
-import pandas
 import polars
 import pytz
-from app_huey import app
-from dbschemas.models import DatabaseSchema
-from dbtables.models import DatabaseTable
-from django.core.cache import cache
-from django.db.models import QuerySet
-
-from services.functionsapi.functions.utils import read_file
+from app_huey import huey_app
+from asgiref.sync import async_to_sync
+from tasks.utils import read_file
 
 
-@app.task
-async def func_clean(file_path: str, schema: dict | None = None) -> str:
+@huey_app.task()
+def func_clean(file_path: str, schema: dict | None = None) -> str:
     """Runs data cleaning operations on specified columns of the
     data provided in string format:
         - Trim whitespace
@@ -24,8 +19,8 @@ async def func_clean(file_path: str, schema: dict | None = None) -> str:
     If deep is True, additional cleaning operations will be performed:
         - Remove special characters
     """
-    file = await read_file(file_path)
-    df = polars.read_parquet(file_path)
+    buffer, info = async_to_sync(read_file)(file_path)
+    df = polars.read_parquet(buffer)
 
     # Clean the columns
     for column in df.columns:
@@ -33,7 +28,7 @@ async def func_clean(file_path: str, schema: dict | None = None) -> str:
         df[column] = df[column].str.replace(r"\s+", "_", regex=True)
         df[column] = df[column].str.to_lowercase()
 
-    return file.file_uuid
+    return info.file_uuid
 
     # buffer = io.StringIO(data)
     # df = polars.read_json(buffer)
@@ -68,32 +63,32 @@ async def func_clean(file_path: str, schema: dict | None = None) -> str:
     # return df.to_json(orient="records")
 
 
-@app.task
+@huey_app.task()
 def func_count(columns: list[str], data: str):
     pass
 
 
-@app.task
+@huey_app.task()
 def func_sum(columns: list[str], data: str):
     pass
 
 
-@app.task
+@huey_app.task()
 def func_avg(columns: list[str], data: str):
     pass
 
 
-@app.task
+@huey_app.task()
 def func_min(columns: list[str], data: str):
     pass
 
 
-@app.task
+@huey_app.task()
 def func_max(columns: list[str], data: str):
     pass
 
 
-@app.task
+@huey_app.task()
 def func_upper(columns: list[str], data: str) -> str:
     """Convert specified columns to uppercase."""
     buffer = io.StringIO(data)
@@ -106,10 +101,10 @@ def func_upper(columns: list[str], data: str) -> str:
     return df.to_json(orient="records")
 
 
-@app.task
-async def func_lower(file_path: str, columns: list[str]) -> str:
+@huey_app.task()
+def func_lower(file_path: str, columns: list[str]) -> str:
     """Convert specified columns to lowercase."""
-    file = await read_file(file_path)
+    file = async_to_sync(read_file)(file_path)
     df = polars.read_parquet(file.content)
 
     df = df.with_columns([polars.col(c).str.to_lowercase() for c in columns])
@@ -122,7 +117,7 @@ async def func_lower(file_path: str, columns: list[str]) -> str:
     # return df.to_json(orient="records")
 
 
-@app.task
+@huey_app.task()
 def func_title(columns: list[str], data: str) -> str:
     """Convert specified columns to title case."""
     buffer = io.StringIO(data)
@@ -135,12 +130,12 @@ def func_title(columns: list[str], data: str) -> str:
     return df.to_json(orient="records")
 
 
-@app.task
+@huey_app.task()
 def func_length(columns: list[str], data: str):
     pass
 
 
-@app.task
+@huey_app.task()
 def func_trim(columns: list[str], data: str, **kwargs: str) -> str:
     """Trim whitespace from specified columns."""
     buffer = io.StringIO(data)
@@ -153,17 +148,17 @@ def func_trim(columns: list[str], data: str, **kwargs: str) -> str:
     return df.to_json(orient="records")
 
 
-@app.task
+@huey_app.task()
 def func_group_concat(columns: list[str], data: str):
     pass
 
 
-@app.task
+@huey_app.task()
 def func_coalesce(columns: list[str], data: str):
     pass
 
 
-@app.task
+@huey_app.task()
 def func_extract(columns: list[str], data: str, **kwargs: str) -> str:
     buffer = io.StringIO(data)
     df = pandas.read_json(buffer)
@@ -175,7 +170,7 @@ def func_extract(columns: list[str], data: str, **kwargs: str) -> str:
             pass
 
 
-@app.task
+@huey_app.task()
 def func_now(data: str, **kwargs: str) -> str:
     """Add a new column 'now' with the current timestamp."""
     buffer = io.StringIO(data)
@@ -187,27 +182,27 @@ def func_now(data: str, **kwargs: str) -> str:
     return df.to_json(orient="records")
 
 
-@app.task
+@huey_app.task()
 def func_date(columns: list[str], data: str, **kwargs: str) -> str:
     pass
 
 
-@app.task
+@huey_app.task()
 def func_time(columns: list[str], data: str, **kwargs: str) -> str:
     pass
 
 
-@app.task
+@huey_app.task()
 def func_datetime(columns: list[str], data: str, **kwargs: str) -> str:
     pass
 
 
-@app.task
+@huey_app.task()
 def func_strftime(columns: list[str], data: str, **kwargs: str) -> str:
     pass
 
 
-@app.task
+@huey_app.task()
 def func_current_timestamp(data: str, **kwargs: str) -> str:
     """Add a new column 'timestamp' with the current timestamp."""
     buffer = io.StringIO(data)
@@ -219,7 +214,7 @@ def func_current_timestamp(data: str, **kwargs: str) -> str:
     return df.to_json(orient="records")
 
 
-@app.task
+@huey_app.task()
 def func_current_date(data: str, **kwargs: str) -> str:
     """Add a new column 'date' with the current date."""
     buffer = io.StringIO(data)
@@ -231,7 +226,7 @@ def func_current_date(data: str, **kwargs: str) -> str:
     return df.to_json(orient="records")
 
 
-@app.task
+@huey_app.task()
 def func_current_time(data: str, **kwargs: str) -> str:
     buffer = io.StringIO(data)
     df = pandas.read_json(buffer)
@@ -242,22 +237,22 @@ def func_current_time(data: str, **kwargs: str) -> str:
     return df.to_json(orient="records")
 
 
-@app.task
+@huey_app.task()
 def func_random(data: str, **kwargs: str) -> str:
     pass
 
 
-@app.task
+@huey_app.task()
 def func_md5(columns: list[str], data: str, **kwargs: str) -> str:
     pass
 
 
-@app.task
+@huey_app.task()
 def func_sha256(columns: list[str], data: str, **kwargs: str) -> str:
     pass
 
 
-@app.task
+@huey_app.task()
 def func_sha512(columns: list[str], data: str, **kwargs: str) -> str:
     pass
 
@@ -292,7 +287,7 @@ FUNCTION_MAP = {
 }
 
 
-@app.task
+@huey_app.task()
 def prefetch_relationships(database_id: str):
     """Function that reads the documents and creates an association that
     is then stored in Redis cache for quick retrieval when needed.

@@ -6,7 +6,15 @@ service DatabaseFunctions {
   rpc RunFunction(RunFunctionRequest) returns (RunFunctionResponse);
 }
 
-message RunFunctionRequest {}
+enum FunctionsEnum {
+  STATUS_UNSPECIFIED = 0;
+  STATUS_CLEAN = 1;
+}
+
+message RunFunctionRequest {
+  FunctionsEnum func_name = 1;
+  string data = 2;
+}
 
 message RunFunctionResponse {}
    
